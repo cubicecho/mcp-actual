@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { serveStdio } from '@cubicecho/mcp-host/stdio';
 import { ActualClient, createRepos } from './actual/index.ts';
 import { loadConfig } from './config.ts';
 import { errorChainMessage } from './errors.ts';
@@ -15,9 +15,7 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const client = new ActualClient(config);
 
-  const server = createActualServer({ repos: createRepos(client), enableWrites: config.enableWrites });
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  const stdio = serveStdio(createActualServer({ repos: createRepos(client), enableWrites: config.enableWrites }));
   // Log to stderr — stdout is the MCP transport channel and must stay clean.
   console.error(
     `mcp-actual stdio ready (Actual server: ${config.serverUrl}, data dir: ${config.dataDir}, ` +
@@ -25,8 +23,9 @@ async function main(): Promise<void> {
   );
 
   const shutdown = () => {
-    client
+    stdio
       .close()
+      .then(() => client.close())
       .catch((err: unknown) => console.error(`Shutdown error: ${errorChainMessage(err)}`))
       .finally(() => process.exit(0));
   };
