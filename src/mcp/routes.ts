@@ -1,36 +1,24 @@
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { Router } from 'express';
+import { createMcpHttpHandler, type McpHostHandler } from '@cubicecho/mcp-host';
 import type { ActualRepos } from '../actual/index.ts';
-import { errorMessage } from '../errors.ts';
+import { errorChainMessage } from '../errors.ts';
 import { createActualServer } from './server.ts';
 
-export interface McpRouterDeps {
+export interface McpHandlerDeps {
   repos: ActualRepos;
   enableWrites: boolean;
 }
 
 /**
- * Streamable-HTTP MCP endpoint at `/mcp`. Stateless: a fresh `Server` +
- * transport per request, torn down when the response closes. Nothing here is
- * session-scoped — the budget state lives behind the shared repos' client — so
- * there is no reason to keep sessions around.
+ * The streamable-HTTP MCP door for `/mcp`. Both protocol eras are served on
+ * the one URL with no sessions: nothing here is session-scoped, since the
+ * budget state lives behind the shared repos' client. Close it once, on
+ * shutdown, before the client the tools use.
+ *
+ * @param deps - The repos the tools use, and the write gate.
+ * @returns The handler to mount with `app.all`.
  */
-export function createMcpRouter(deps: McpRouterDeps): Router {
-  const router = Router();
-
-  router.all('/', async (req, res) => {
-    const server = createActualServer({ repos: deps.repos, enableWrites: deps.enableWrites });
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    res.on('close', () => {
-      transport.close().catch((err: unknown) => console.warn(`MCP transport close failed: ${errorMessage(err)}`));
-      server.close().catch((err: unknown) => console.warn(`MCP server close failed: ${errorMessage(err)}`));
-    });
-    await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
-  });
-
-  return router;
+export function createMcpHandler(deps: McpHandlerDeps): McpHostHandler {
+  return createMcpHttpHandler(createActualServer(deps), {}, (err) =>
+    console.error(`MCP request failed: ${errorChainMessage(err)}`),
+  );
 }

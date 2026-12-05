@@ -23,7 +23,7 @@ Single package, no workspaces: everything is under `src/`.
 - `src/config.ts` — env → validated `Config` (zod). The one place env vars are read.
 - `src/actual/client.ts` — the `@actual-app/api` singleton, wrapped and serialized.
 - `src/mcp/server.ts` — the MCP server + tool definitions.
-- `src/mcp/routes.ts` — stateless streamable-HTTP transport at `/mcp`.
+- `src/mcp/routes.ts` — the streamable-HTTP door at `/mcp` (both protocol eras, no sessions).
 - `src/app.ts` / `src/index.ts` — Express app and HTTP entry point.
 - `src/stdio.ts` — stdio entry point (`mcp-actual-stdio`).
 - `src/discovery/endpoints.ts` — the MCP Server Card for `/mcp`.
@@ -66,7 +66,7 @@ docker compose up        # run the container; ./data mounted at /data
 | Choice | Why |
 | --- | --- |
 | **Biome** | Single formatter+linter; enforces `useImportType`, `noUnusedImports` |
-| **Express 5 + @modelcontextprotocol/sdk** | `StreamableHTTPServerTransport` (stateless) for `/mcp`; `StdioServerTransport` for the CLI entry. Use the high-level `McpServer` + `registerTool` — the low-level `Server` class is deprecated |
+| **Express 5 + @cubicecho/mcp-host** | `createMcpServer` describes the server once; `createMcpHttpHandler` serves it at `/mcp` to modern and 2025-era clients alike, and `serveStdio` serves the CLI entry. Import SDK types from `@cubicecho/mcp-host`, never `@modelcontextprotocol/*` directly. MCP tests run on both eras (`BOTH_ERAS` from `@cubicecho/mcp-host/testing`) |
 | **@actual-app/api** | The official Actual client. A **process-wide singleton** backed by SQLite: `init()` opens one budget and every other call reads that global state |
 | **Env-only config** | No config file to keep in sync. `loadConfig()` validates the whole environment up front and reports every problem at once |
 | **Node ≥22.18 type stripping** | Dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** |

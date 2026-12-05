@@ -1,11 +1,12 @@
 import { discoveryMiddleware } from '@cubicecho/mcp-discovery';
+import type { McpHostHandler } from '@cubicecho/mcp-host';
 import express from 'express';
 import type { ActualRepos } from './actual/index.ts';
 import { createAuthMiddleware, isAuthEffective } from './auth.ts';
 import type { Config } from './config.ts';
 import { discoveryEndpoints } from './discovery/endpoints.ts';
 import { errorMessage, HttpError } from './errors.ts';
-import { createMcpRouter } from './mcp/routes.ts';
+import { createMcpHandler } from './mcp/routes.ts';
 import { SERVER_VERSION } from './version.ts';
 
 export interface AppDeps {
@@ -13,13 +14,19 @@ export interface AppDeps {
   config: Config;
 }
 
+/** The Express app, and the MCP door it mounts, which is closed once on shutdown. */
+export interface BuiltApp {
+  app: express.Express;
+  mcp: McpHostHandler;
+}
+
 /**
  * Builds the Express app: the public discovery documents and status probe, then `/mcp` behind bearer auth.
  *
  * @param deps - The repos the tools read and write, and the config.
- * @returns The app, separate from `listen()` so tests can drive it with supertest.
+ * @returns The app, separate from `listen()` so tests can drive it with supertest, and its MCP door.
  */
-export function buildApp(deps: AppDeps): express.Express {
+export function buildApp(deps: AppDeps): BuiltApp {
   const { repos, config } = deps;
   const app = express();
   app.disable('x-powered-by');
@@ -35,7 +42,9 @@ export function buildApp(deps: AppDeps): express.Express {
     res.json({ name: 'mcp-actual', version: SERVER_VERSION, serverUrl: config.serverUrl });
   });
 
-  app.use('/mcp', auth, createMcpRouter({ repos, enableWrites: config.enableWrites }));
+  // `all`, not `post`: a 2025-era client also sends GET and DELETE, and gets a 405 from the door.
+  const mcp = createMcpHandler({ repos, enableWrites: config.enableWrites });
+  app.all('/mcp', auth, mcp);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });
@@ -52,7 +61,7 @@ export function buildApp(deps: AppDeps): express.Express {
     res.status(status).json({ error: errorMessage(err) });
   }) satisfies express.ErrorRequestHandler);
 
-  return app;
+  return { app, mcp };
 }
 
 /** A framework error's own HTTP status, when it declares one; 500 otherwise. */

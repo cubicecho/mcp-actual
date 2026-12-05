@@ -1,5 +1,5 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMcpHttpHandler } from '@cubicecho/mcp-host';
+import { BOTH_ERAS, type connectLatest } from '@cubicecho/mcp-host/testing';
 import { describe, expect, it } from 'vitest';
 import type { AccountBalances, ActualRepos } from '../actual/index.ts';
 import { createActualServer, enabledTools } from './server.ts';
@@ -14,13 +14,22 @@ const BALANCES: AccountBalances = {
   total: 623456,
 };
 
-/** Connect an MCP client to a server backed by `repos`, over a paired in-memory transport. */
-async function connect(repos: ActualRepos, enableWrites = true): Promise<Client> {
-  const server = createActualServer({ repos, enableWrites });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test', version: '0.0.0' });
-  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  return client;
+/** JSON-RPC's invalid-params code, which an unknown tool name is answered with. */
+const INVALID_PARAMS = -32602;
+
+/** A connected test client, on whichever era the suite pins. */
+type TestClient = Awaited<ReturnType<typeof connectLatest>>;
+
+/**
+ * Connect an MCP client, in-process, to a server backed by `repos`.
+ *
+ * @param connectEra - The era's connector from `BOTH_ERAS`.
+ * @param repos - The repos the tools use.
+ * @param enableWrites - The write gate.
+ * @returns A connected client.
+ */
+function connectWith(connectEra: typeof connectLatest, repos: ActualRepos, enableWrites: boolean): Promise<TestClient> {
+  return connectEra(createMcpHttpHandler(createActualServer({ repos, enableWrites })));
 }
 
 function textOf(result: unknown): string {
@@ -28,7 +37,9 @@ function textOf(result: unknown): string {
   return content[0]!.text;
 }
 
-describe('createActualServer', () => {
+describe.each(BOTH_ERAS)('createActualServer, %s era', (_era, connectEra) => {
+  const connect = (repos: ActualRepos, enableWrites = true) => connectWith(connectEra, repos, enableWrites);
+
   it('serves the account listing', async () => {
     const client = await connect(stubRepos({ accounts: { listWithBalances: async () => BALANCES } }));
     const result = await client.callTool({ name: 'list_accounts' });
@@ -425,9 +436,10 @@ describe('createActualServer', () => {
 
     it('refuses to call a write tool that is not registered', async () => {
       const client = await connect(stubRepos(), false);
-      const result = await client.callTool({ name: 'merge_payees', arguments: { targetId: 'a', mergeIds: ['b'] } });
-      expect(result.isError).toBe(true);
-      expect(textOf(result)).toMatch(/merge_payees/);
+      // An unknown tool is a protocol error (invalid params), not a tool result.
+      await expect(
+        client.callTool({ name: 'merge_payees', arguments: { targetId: 'a', mergeIds: ['b'] } }),
+      ).rejects.toMatchObject({ code: INVALID_PARAMS, message: expect.stringMatching(/merge_payees/) });
     });
   });
 

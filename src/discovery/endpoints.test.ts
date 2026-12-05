@@ -26,7 +26,7 @@ const baseConfig: Config = {
  * @returns The app, ready for supertest.
  */
 function app(config: Partial<Config> = {}) {
-  return buildApp({ repos: stubRepos(), config: { ...baseConfig, ...config } });
+  return buildApp({ repos: stubRepos(), config: { ...baseConfig, ...config } }).app;
 }
 
 describe('discovery documents', () => {

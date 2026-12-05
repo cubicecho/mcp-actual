@@ -22,7 +22,7 @@ async function main(): Promise<void> {
     console.warn(`Could not open the budget at startup (will retry on first tool call): ${errorChainMessage(err)}`);
   });
 
-  const app = buildApp({ repos: createRepos(client), config });
+  const { app, mcp } = buildApp({ repos: createRepos(client), config });
   const advertiser = createAdvertiser({
     isWanted: () => config.lanAdvertise,
     options: () => ({ name: `MCP Actual on ${hostname()}`, port: config.port }),
@@ -82,7 +82,10 @@ async function main(): Promise<void> {
       .catch((err: unknown) => console.warn(`LAN discovery: could not stop advertising: ${errorChainMessage(err)}`))
       .finally(() => {
         httpServer.close();
-        client.close().finally(() => process.exit(0));
+        mcp
+          .close()
+          .catch((err: unknown) => console.warn(`MCP door did not close cleanly: ${errorChainMessage(err)}`))
+          .finally(() => client.close().finally(() => process.exit(0)));
       });
   };
   process.on('SIGTERM', shutdown);
